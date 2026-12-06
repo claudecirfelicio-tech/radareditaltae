@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IF-TAE Radar | Inteligência de Editais & Ciclo de Estudos</title>
+  <link rel="stylesheet" href="style.css" />
+  <!-- PDF.js para extrair texto de editais em PDF no navegador -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <!-- Chart.js para gráficos de evolução e rendimento -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="dark-mode">
+  <div class="app-shell">
+    <!-- Barra Lateral -->
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-badge">IF • TAE</span>
+        <div>
+          <h1>Edital Radar</h1>
+          <small>Assistente em Administração</small>
+        </div>
+      </div>
+
+      <nav class="nav-menu">
+        <button class="nav-btn active" data-tab="dashboard">🏠 Painel & Cronômetro</button>
+        <button class="nav-btn" data-tab="editais">📄 Editais & Raio-X</button>
+        <button class="nav-btn" data-tab="planejador">🧠 Ciclo & Revisões</button>
+        <button class="nav-btn" data-tab="questoes">✍️ Questões da Banca</button>
+        <button class="nav-btn" data-tab="resumos">📝 Resumos & Notas</button>
+        <button class="nav-btn" data-tab="config">⚙️ Config & GitHub DB</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div id="status-api" class="status-pill warn">API Gemini: Não configurada</div>
+        <div id="status-sync" class="status-pill muted">Armazenamento: Local</div>
+      </div>
+    </aside>
+
+    <!-- Conteúdo Principal -->
+    <main class="main-content">
+      <!-- ABA 1: DASHBOARD + CRONÔMETRO + CALENDÁRIO + GRÁFICOS -->
+      <section id="tab-dashboard" class="tab-panel active">
+        <header class="panel-header">
+          <div>
+            <h2>Painel de Controle & Cronômetro</h2>
+            <p>Acompanhe suas horas líquidas, revisões científicas e evolução por disciplina.</p>
+          </div>
+          <div class="quick-actions">
+            <button id="btn-export-json" class="btn secondary">Exportar JSON</button>
+            <label class="btn secondary file-label">
+              Importar JSON
+              <input type="file" id="input-import-json" accept=".json" hidden />
+            </label>
+          </div>
+        </header>
+
+        <div class="grid-2">
+          <!-- Cronômetro -->
+          <div class="card timer-card">
+            <h3>⏱️ Cronômetro de Estudo Ativo</h3>
+            <div class="timer-controls-top">
+              <select id="timer-materia" class="input">
+                <option value="Direito Administrativo">Direito Administrativo</option>
+                <option value="Direito Constitucional">Direito Constitucional</option>
+                <option value="Legislação IF / RJU (8.112 & 11.091)">Legislação IF / RJU (8.112 & 11.091)</option>
+                <option value="Administração Pública & Licitações">Administração Pública & Licitações</option>
+                <option value="Língua Portuguesa">Língua Portuguesa</option>
+                <option value="Raciocínio Lógico e Matemático">Raciocínio Lógico e Matemático</option>
+                <option value="Noções de Informática">Noções de Informática</option>
+              </select>
+              <input id="timer-topico" type="text" class="input" placeholder="Ex.: Atos Administrativos / Lei 14.133..." />
+            </div>
+
+            <div id="timer-display" class="timer-display">00:00:00</div>
+
+            <div class="timer-buttons">
+              <button id="btn-timer-start" class="btn primary">Iniciar</button>
+              <button id="btn-timer-pause" class="btn secondary">Pausar</button>
+              <button id="btn-timer-save" class="btn success">Concluir Sessão & Agendar Revisões</button>
+            </div>
+            <small class="hint">Ao concluir uma sessão, revisões nos ciclos de 24h, 7d, 15d e 30d são criadas automaticamente.</small>
+          </div>
+
+          <!-- Calendário & Revisões do Dia -->
+          <div class="card">
+            <h3>📅 Calendário & Revisões Pendentes</h3>
+            <div id="calendar-strip" class="calendar-strip"></div>
+            <div class="kpi-row">
+              <div class="kpi">
+                <span id="kpi-horas-hoje">0h 00m</span>
+                <small>Estudado Hoje</small>
+              </div>
+              <div class="kpi">
+                <span id="kpi-revisoes-hoje">0</span>
+                <small>Revisões Hoje</small>
+              </div>
+              <div class="kpi">
+                <span id="kpi-acuracia">0%</span>
+                <small>Média em Questões</small>
+              </div>
+            </div>
+            <div id="revisoes-lista" class="list-box"></div>
+          </div>
+        </div>
+
+        <!-- Gráficos de Evolução -->
+        <div class="grid-2 mt-16">
+          <div class="card">
+            <h3>📈 Horas de Estudo por Matéria</h3>
+            <canvas id="chart-horas"></canvas>
+          </div>
+          <div class="card">
+            <h3>🎯 Desempenho (%) por Matéria</h3>
+            <canvas id="chart-desempenho"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- ABA 2: EDITAIS (PRÉ / PÓS) & RAIO-X DA BANCA -->
+      <section id="tab-editais" class="tab-panel">
+        <header class="panel-header">
+          <div>
+            <h2>Analisador de Editais & Raio-X da Banca (IF - TAE)</h2>
+            <p>Envie Pré-Edital ou Pós-Edital (PDF ou texto) para cruzar tópicos, banca e cargo.</p>
+          </div>
+        </header>
+
+        <div class="card">
+          <div class="grid-3">
+            <div>
+              <label class="label">Tipo de Edital</label>
+              <select id="edital-tipo" class="input">
+                <option value="Pré-Edital (Cruzamento Histórico)">Pré-Edital (Cruzamento Histórico)</option>
+                <option value="Pós-Edital (Oficial / Atualizado)">Pós-Edital (Oficial / Atualizado)</option>
+              </select>
+            </div>
+            <div>
+              <label class="label">Instituição / Instituto Federal</label>
+              <input id="edital-instituicao" type="text" class="input" placeholder="Ex.: IFRO, IFBA, IFRN, IFSP..." />
+            </div>
+            <div>
+              <label class="label">Banca (Informada ou a Identificar)</label>
+              <input id="edital-banca" type="text" class="input" placeholder="Ex.: Cebraspe, IBFC, Idecan, ou deixe vazio" />
+            </div>
+          </div>
+
+          <div class="mt-12">
+            <label class="label">Upload do PDF do Edital (opcional se colar o conteúdo programático)</label>
+            <input id="edital-pdf" type="file" accept="application/pdf" class="input" />
+          </div>
+
+          <div class="mt-12">
+            <label class="label">Conteúdo Programático / Observações do Edital Anterior ou Similar</label>
+            <textarea id="edital-texto" rows="6" class="input" placeholder="Cole aqui o conteúdo programático, requisitos ou observações. Se enviar PDF, o texto extraído aparecerá aqui..."></textarea>
+          </div>
+
+          <div class="mt-12 flex-gap">
+            <button id="btn-analisar-edital" class="btn primary">🔍 Gerar Edital Simplificado & Raio-X</button>
+            <button id="btn-enviar-ciclo" class="btn secondary">➡️ Enviar Tópicos para o Ciclo de Estudos</button>
+          </div>
+        </div>
+
+        <div id="resultado-edital" class="card mt-16">
+          <h3>📊 Resultado: Edital Simplificado & Raio-X</h3>
+          <div id="edital-output" class="markdown-like">
+            Nenhuma análise gerada ainda. Configure a API Gemini na aba <strong>Config & GitHub DB</strong> e rode sua primeira análise.
+          </div>
+        </div>
+      </section>
+
+      <!-- ABA 3: CICLO DE ESTUDOS COESO & REVISÕES CIENTÍFICAS -->
+      <section id="tab-planejador" class="tab-panel">
+        <header class="panel-header">
+          <div>
+            <h2>Ciclo de Estudos Coeso & Repetição Espaçada</h2>
+            <p>Intercalação inteligente de matérias + revisão científica (Ebbinghaus / SM-2 / Recordação Ativa).</p>
+          </div>
+        </header>
+
+        <div class="card">
+          <div class="grid-3">
+            <div>
+              <label class="label">Modo de Organização</label>
+              <select id="modo-planejamento" class="input">
+                <option value="Ciclo de Estudos (Por Blocos)">Ciclo de Estudos (Por Blocos)</option>
+                <option value="Cronograma Semanal Fixo">Cronograma Semanal Fixo</option>
+              </select>
+            </div>
+            <div>
+              <label class="label">Horas Líquidas Disponíveis por Dia</label>
+              <input id="horas-dia" type="number" step="0.5" min="1" max="14" value="3" class="input" />
+            </div>
+            <div>
+              <label class="label">Plataforma de Questões (Link Base)</label>
+              <input id="url-questoes" type="text" class="input" value="https://www.tecconcursos.com.br/questoes/concursos" />
+            </div>
+          </div>
+
+          <div class="mt-12">
+            <button id="btn-gerar-ciclo" class="btn primary">🧩 Montar Ciclo Coeso (Leitura + Questões + Revisão)</button>
+          </div>
+        </div>
+
+        <div id="ciclo-output" class="grid-2 mt-16"></div>
+      </section>
+
+      <!-- ABA 4: GERADOR DE QUESTÕES NO PADRÃO DA BANCA -->
+      <section id="tab-questoes" class="tab-panel">
+        <header class="panel-header">
+          <div>
+            <h2>Criador de Questões no Padrão da Banca (IF - TAE)</h2>
+            <p>Pratique questões inéditas no estilo Certo/Errado ou Múltipla Escolha com base no seu edital.</p>
+          </div>
+        </header>
+
+        <div class="card">
+          <div class="grid-3">
+            <div>
+              <label class="label">Matéria</label>
+              <select id="q-materia" class="input">
+                <option value="Direito Administrativo">Direito Administrativo</option>
+                <option value="Direito Constitucional">Direito Constitucional</option>
+                <option value="Legislação IF / RJU (8.112 & 11.091)">Legislação IF / RJU (8.112 & 11.091)</option>
+                <option value="Administração Pública & Licitações">Administração Pública & Licitações</option>
+                <option value="Língua Portuguesa">Língua Portuguesa</option>
+                <option value="Noções de Informática">Noções de Informática</option>
+              </select>
+            </div>
+            <div>
+              <label class="label">Formato da Banca</label>
+              <select id="q-formato" class="input">
+                <option value="Certo ou Errado (Estilo Cebraspe)">Certo ou Errado (Estilo Cebraspe)</option>
+                <option value="Múltipla Escolha (A a E)">Múltipla Escolha (A a E)</option>
+              </select>
+            </div>
+            <div>
+              <label class="label">Quantidade</label>
+              <select id="q-qtd" class="input">
+                <option value="3">3 questões</option>
+                <option value="5" selected>5 questões</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="mt-12">
+            <input id="q-assunto" type="text" class="input" placeholder="Assunto específico (ex.: Lei 11.091/2005 carreira TAE, Licitação dispensa, Crase...)" />
+          </div>
+
+          <div class="mt-12">
+            <button id="btn-gerar-questoes" class="btn primary">⚡ Gerar Questões Comentadas</button>
+          </div>
+        </div>
+
+        <div id="questoes-container" class="mt-16"></div>
+      </section>
+
+      <!-- ABA 5: RESUMOS E ANOTAÇÕES -->
+      <section id="tab-resumos" class="tab-panel">
+        <header class="panel-header">
+          <div>
+            <h2>Caderno de Resumos & Anotações</h2>
+            <p>Registre pontos-chave, leis secas e bizus para alimentar suas revisões.</p>
+          </div>
+        </header>
+
+        <div class="card">
+          <div class="grid-2">
+            <input id="nota-titulo" type="text" class="input" placeholder="Título do resumo (ex.: Regime Disciplinar - Lei 8.112)" />
+            <input id="nota-materia" type="text" class="input" placeholder="Matéria (ex.: Direito Administrativo)" />
+          </div>
+          <textarea id="nota-conteudo" rows="5" class="input mt-12" placeholder="Escreva seu resumo objetivo, artigos de lei ou pontos de atenção..."></textarea>
+          <button id="btn-salvar-nota" class="btn primary mt-12">💾 Salvar Resumo</button>
+        </div>
+
+        <div id="notas-lista" class="grid-2 mt-16"></div>
+      </section>
+
+      <!-- ABA 6: CONFIGURAÇÕES & BANCO NO GITHUB -->
+      <section id="tab-config" class="tab-panel">
+        <header class="panel-header">
+          <div>
+            <h2>Configurações, Alertas & Banco no GitHub</h2>
+            <p>Conecte sua chave Gemini gratuita e configure backup/sincronização em repositório GitHub.</p>
+          </div>
+        </header>
+
+        <div class="card">
+          <h3>🤖 API do Google Gemini (Gratuito via Google AI Studio)</h3>
+          <input id="cfg-gemini-key" type="password" class="input mt-12" placeholder="Cole sua chave AIza..." />
+
+          <h3 class="mt-16">🔔 Alertas & Lembretes (E-mail / WhatsApp / Agenda)</h3>
+          <div class="grid-2 mt-12">
+            <input id="cfg-whatsapp" type="text" class="input" placeholder="Seu WhatsApp com DDD (ex.: 5569999999999)" />
+            <input id="cfg-email" type="email" class="input" placeholder="Seu e-mail para lembretes" />
+          </div>
+          <div class="mt-12 flex-gap">
+            <button id="btn-alerta-whatsapp" class="btn secondary">📱 Enviar Resumo do Dia p/ WhatsApp</button>
+            <button id="btn-baixar-ics" class="btn secondary">📆 Baixar Revisões (.ics para Google Agenda)</button>
+          </div>
+
+          <h3 class="mt-16">🐙 Sincronização com Repositório GitHub (Banco JSON)</h3>
+          <div class="grid-2 mt-12">
+            <input id="cfg-gh-user" type="text" class="input" placeholder="Usuário do GitHub" />
+            <input id="cfg-gh-repo" type="text" class="input" placeholder="Nome do repositório (ex.: edital-tae-radar)" />
+          </div>
+          <div class="grid-2 mt-12">
+            <input id="cfg-gh-path" type="text" class="input" value="data/estudos-backup.json" placeholder="Caminho do arquivo JSON no repo" />
+            <input id="cfg-gh-token" type="password" class="input" placeholder="Personal Access Token (escopo repo)" />
+          </div>
+
+          <div class="mt-16 flex-gap">
+            <button id="btn-salvar-config" class="btn primary">Salvar Configurações</button>
+            <button id="btn-gh-push" class="btn success">⬆️ Enviar Dados p/ GitHub</button>
+            <button id="btn-gh-pull" class="btn secondary">⬇️ Carregar Dados do GitHub</button>
+          </div>
+          <p id="config-msg" class="hint mt-12"></p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
