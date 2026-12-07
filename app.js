@@ -270,9 +270,9 @@ function renderCharts() {
 // Chamada Gemini API
 async function callGemini(promptText) {
   if (!state.config.geminiKey) {
-    throw new Error("Configure sua chave da API do Gemini na aba 'Config & GitHub DB'.");
+    throw new Error("Configure a sua chave da API do Gemini na aba 'Config & GitHub DB'.");
   }
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(state.config.geminiKey)}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(state.config.geminiKey)}`;
   const resp = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
