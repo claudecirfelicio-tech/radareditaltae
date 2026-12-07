@@ -21,16 +21,17 @@ const DEFAULT_STATE = {
   questoesStats: { acertos: 0, total: 0, porMateria: {} },
   notas: [], // { id, titulo, materia, conteudo, data }
   topicosEdital: [
-    "Regime Jurídico Único (Lei 8.112/90)",
-    "Plano de Carreira dos Cargos TAE (Lei 11.091/05)",
-    "Licitações e Contratos Administrativos (Lei 14.133/21)",
-    "Atos e Poderes Administrativos",
-    "Redação Oficial e Correspondência",
-    "Concordância, Regência e Crase",
-    "Raciocínio Proposicional e Tabelas-Verdade",
-    "Planilhas, Documentos e Segurança da Informação"
+    "Direito Administrativo — Regime Jurídico Único (Lei 8.112/90)",
+    "Legislação Institucional — Plano de Carreira TAE nos IFs (Lei 11.091/05)",
+    "Direito Administrativo — Licitações e Contratos (Lei 14.133/21)",
+    "Direito Administrativo — Atos, Poderes e Organização Administrativa",
+    "Direito Constitucional — Administração Pública (Art. 37 a 41) e Direitos Fundamentais",
+    "Língua Portuguesa — Sintaxe, Concordância, Regência, Crase e Interpretação",
+    "Raciocínio Lógico — Proposições, Equivalências, Lógica Argumentativa e Análise Combinatória",
+    "Informática — Ferramentas de Escritório, Redes, Segurança da Informação e Administração Pública Digital"
   ],
-  ultimaAnaliseEdital: ""
+  ultimaAnaliseEdital: "",
+  cacheAnalises: {}
 };
 
 let state = loadState();
@@ -47,7 +48,8 @@ function loadState() {
     return {
       ...structuredClone(DEFAULT_STATE),
       ...parsed,
-      config: { ...DEFAULT_STATE.config, ...(parsed.config || {}) }
+      config: { ...DEFAULT_STATE.config, ...(parsed.config || {}) },
+      cacheAnalises: parsed.cacheAnalises || {}
     };
   } catch {
     return structuredClone(DEFAULT_STATE);
@@ -72,6 +74,27 @@ function formatHMS(totalSec) {
   return `${h}:${m}:${s}`;
 }
 
+function hashText(str) {
+  let hash = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    hash ^= str.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16);
+}
+
+function navigateToTab(tabName) {
+  document.querySelectorAll(".nav-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.tab === tabName);
+  });
+  document.querySelectorAll(".tab-panel").forEach((p) => {
+    p.classList.toggle("active", p.id === `tab-${tabName}`);
+  });
+  if (tabName === "dashboard") renderDashboard();
+  if (tabName === "resumos") renderNotas();
+  if (tabName === "planejador") renderCicloCoeso();
+}
+
 function updateStatusBadges() {
   const apiEl = document.getElementById("status-api");
   const syncEl = document.getElementById("status-sync");
@@ -94,14 +117,7 @@ function updateStatusBadges() {
 
 // Navegação entre abas
 document.querySelectorAll(".nav-btn").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".nav-btn").forEach((b) => b.classList.remove("active"));
-    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-    btn.classList.add("active");
-    document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
-    if (btn.dataset.tab === "dashboard") renderDashboard();
-    if (btn.dataset.tab === "resumos") renderNotas();
-  });
+  btn.addEventListener("click", () => navigateToTab(btn.dataset.tab));
 });
 
 // Cronômetro
@@ -122,7 +138,7 @@ document.getElementById("btn-timer-save").addEventListener("click", () => {
   clearInterval(timerInterval);
   timerInterval = null;
 
-  const segundosParaSalvar = timerSeconds > 0 ? timerSeconds : 1500; // 25 min se clicar direto no teste
+  const segundosParaSalvar = timerSeconds > 0 ? timerSeconds : 1500;
   const materia = document.getElementById("timer-materia").value;
   const topico = document.getElementById("timer-topico").value.trim() || "Tópico Geral";
 
@@ -134,7 +150,6 @@ document.getElementById("btn-timer-save").addEventListener("click", () => {
     segundos: segundosParaSalvar
   });
 
-  // Algoritmo de Repetição Espaçada (24h, 7d, 15d, 30d)
   const intervalos = [
     { dias: 1, etapa: "Rev 1 (24h)" },
     { dias: 7, etapa: "Rev 2 (7d)" },
@@ -267,17 +282,21 @@ function renderCharts() {
   });
 }
 
-// Chamada Gemini API
-async function callGemini(promptText) {
+// Chamada Gemini API com temperatura baixa para maior consistência
+async function callGemini(promptText, temperature = 0.2) {
   if (!state.config.geminiKey) {
-    throw new Error("Configure a sua chave da API do Gemini na aba 'Config & GitHub DB'.");
+    throw new Error("Configure sua chave da API do Gemini na aba 'Config & GitHub DB'.");
   }
   const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(state.config.geminiKey)}`;
   const resp = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      contents: [{ parts: [{ text: promptText }] }]
+      contents: [{ parts: [{ text: promptText }] }],
+      generationConfig: {
+        temperature,
+        topP: 0.8
+      }
     })
   });
   const data = await resp.json();
@@ -287,99 +306,207 @@ async function callGemini(promptText) {
   return data.candidates?.[0]?.content?.parts?.[0]?.text || "Sem resposta.";
 }
 
-// Upload PDF com PDF.js
+// Upload PDF com PDF.js (lê mais páginas e preserva estrutura por página)
 document.getElementById("edital-pdf").addEventListener("change", async (e) => {
   const file = e.target.files[0];
   if (!file || !window.pdfjsLib) return;
+  const outEl = document.getElementById("edital-output");
+  outEl.textContent = `Extraindo texto de "${file.name}"...`;
+
   const buf = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
-  let textoExtraido = "";
-  const maxPaginas = Math.min(pdf.numPages, 25);
+  let textoExtraido = `ARQUIVO: ${file.name} | TOTAL DE PÁGINAS: ${pdf.numPages}\n`;
+  const maxPaginas = Math.min(pdf.numPages, 60);
+
   for (let p = 1; p <= maxPaginas; p++) {
     const page = await pdf.getPage(p);
     const content = await page.getTextContent();
-    textoExtraido += `\n--- Página ${p} ---\n` + content.items.map((i) => i.str).join(" ");
+    const linha = content.items.map((i) => i.str).join(" ").replace(/\s+/g, " ").trim();
+    if (linha) {
+      textoExtraido += `\n[PÁGINA ${p}]\n${linha}`;
+    }
   }
-  document.getElementById("edital-texto").value = textoExtraido.slice(0, 22000);
+
+  document.getElementById("edital-texto").value = textoExtraido.slice(0, 45000);
+  outEl.textContent = `PDF "${file.name}" carregado (${Math.min(pdf.numPages, 60)} de ${pdf.numPages} páginas extraídas). Clique em "Gerar Edital Simplificado & Raio-X".`;
 });
 
-// Análise de Edital & Raio-X
+function extrairTopicosDaAnalise(textoAnalise) {
+  if (!textoAnalise) return [];
+  const partes = textoAnalise.split("---TOPICOS---");
+  const blocoAlvo = partes[1] ? partes[1] : textoAnalise;
+  const linhas = blocoAlvo
+    .split("\n")
+    .map((l) => l.replace(/^[-*•\d.)\s]+/, "").replace(/\*\*/g, "").trim())
+    .filter((l) => l.length > 6 && !l.startsWith("===") && !l.toUpperCase().startsWith("RAIO-X") && !l.toUpperCase().startsWith("EDITAL SIMPLIFICADO"));
+
+  return [...new Set(linhas)].slice(0, 16);
+}
+
+// Análise de Edital & Raio-X (aprofundada, estável e com cache por conteúdo)
 document.getElementById("btn-analisar-edital").addEventListener("click", async () => {
   const tipo = document.getElementById("edital-tipo").value;
-  const inst = document.getElementById("edital-instituicao").value || "Instituto Federal (genérico)";
-  const banca = document.getElementById("edital-banca").value || "Identificar a banca provável ou oficial";
-  const texto = document.getElementById("edital-texto").value;
+  const inst = document.getElementById("edital-instituicao").value.trim() || "Instituto Federal (padrão Rede Federal)";
+  const banca = document.getElementById("edital-banca").value.trim() || "Identificar a banca no texto ou indicar a mais provável para o IF/cargo";
+  const texto = document.getElementById("edital-texto").value.trim();
 
+  const assinatura = hashText(`${tipo}||${inst}||${banca}||${texto}`);
   const outEl = document.getElementById("edital-output");
-  outEl.textContent = "Analisando edital e cruzando padrões de provas TAE de Institutos Federais...";
+
+  if (state.cacheAnalises[assinatura]) {
+    const cached = state.cacheAnalises[assinatura];
+    state.ultimaAnaliseEdital = cached.resposta;
+    if (cached.topicos?.length) state.topicosEdital = cached.topicos;
+    saveState();
+    outEl.textContent = `[ANÁLISE ESTÁVEL RECUPERADA DO CACHE DESTE EDITAL]\n\n${cached.resposta}`;
+    return;
+  }
+
+  outEl.textContent = "Executando análise profunda, cruzamento histórico TAE/IFs e Raio-X da banca...";
 
   const prompt = `
-Você é um especialista em concursos públicos para Institutos Federais (IFs), cargo TAE (Assistente em Administração).
-Analise o cenário abaixo:
-- Tipo de envio: ${tipo}
+Você é um analista sênior de concursos públicos especializados na Rede Federal de Educação Profissional, Científica e Tecnológica (Institutos Federais / CEFET / Pedro II), com foco no cargo TAE (Assistente em Administração — Nível D).
+
+Regras de consistência e profundidade:
+- Seja técnico, detalhado, objetivo e estável na estrutura. Não invente dados que contradigam o texto colado; quando o texto for parcial ou pré-edital, deixe explícito o que veio do documento e o que veio do cruzamento histórico de editais TAE de Institutos Federais e cargos administrativos correlatos.
+- Mantenha sempre exatamente as 5 seções abaixo, nesta ordem:
+
+1. RAIO-X DA BANCA & IDENTIFICAÇÃO DO CENÁRIO
+- Banca identificada ou mais provável (e por que).
+- Estilo de prova (múltipla escolha vs. certo/errado, peso de lei seca literal, jurisprudência/normas internas, interpretação e cálculos/RLM).
+- Armadilhas e padrões recorrentes em provas TAE de Institutos Federais.
+
+2. CRUZAMENTO DE EDITAIS (MESMA INSTITUIÇÃO OU SIMILARES TAE / IF)
+- Como este edital se compara ao histórico da instituição informada ou, na ausência de histórico específico, aos editais mais próximos de Assistente em Administração em Institutos Federais.
+- Diferenças críticas entre Pré-Edital e Pós-Edital (ou pontos de atenção para monitorar).
+
+3. EDITAL SIMPLIFICADO & MATRIZ DE PRIORIDADE (PARETO 80/20)
+- Organize por disciplina (Legislação Específica / IF / RJU, Direito Administrativo, Direito Constitucional, Administração Pública / Licitações, Língua Portuguesa, Raciocínio Lógico, Informática, etc.).
+- Para cada disciplina, aponte: Peso/Relevância estimada, Tópicos de Alta Incidência (Prioridade Máxima), Tópicos Intermediários e Tópicos de Baixa Incidência/Custo-Benefício menor.
+
+4. DIRETRIZ DE ESTUDO COESO (CICLO & REVISÕES)
+- Ordem recomendada de ataque das matérias e como intercalar blocos teóricos, resolução de questões e revisões espaçadas (24h, 7d, 15d, 30d).
+
+5. LISTA ESTRUTURADA DE TÓPICOS PARA O CICLO
+Após o marcador exato abaixo, liste de 8 a 14 tópicos objetivos (um por linha, no formato "Disciplina — Assunto específico"), prontos para importação no ciclo de estudos:
+---TOPICOS---
+
+Dados do caso:
+- Tipo: ${tipo}
 - Instituição: ${inst}
 - Banca: ${banca}
-- Conteúdo fornecido: ${texto || "Sem texto colado; use o padrão histórico de concursos TAE de Institutos Federais e cruzamento de editais similares para o cargo."}
-
-Entregue de forma clara e estruturada:
-1. RAIO-X DA BANCA & CARGO TAE: perfil de cobrança, nível de literalidade/lei seca vs. interpretação e pegadinhas comuns.
-2. EDITAL SIMPLIFICADO & PRIORIDADE (PARETO 80/20): tópicos mais cobrados por matéria, destacando o que tem maior peso.
-3. CRUZAMENTO / ATUALIZAÇÃO PÓS-EDITAL: pontos de atenção, mudanças ou o que priorizar primeiro.
-4. LISTA LIMPA DE TÓPICOS (um por linha no final após a linha "---TOPICOS---" para importação no ciclo).
+- Conteúdo extraído/informado:
+${texto ? texto.slice(0, 32000) : "Nenhum texto colado. Realizar análise aprofundada com base no padrão histórico de editais TAE (Assistente em Administração) em Institutos Federais."}
 `;
 
   try {
-    const resposta = await callGemini(prompt);
-    state.ultimaAnaliseEdital = resposta;
-    outEl.textContent = resposta;
+    const resposta = await callGemini(prompt, 0.1);
+    const topicosExtraidos = extrairTopicosDaAnalise(resposta);
 
-    const partes = resposta.split("---TOPICOS---");
-    if (partes[1]) {
-      const novosTopicos = partes[1]
-        .split("\n")
-        .map((l) => l.replace(/^[-*•\d.)\s]+/, "").trim())
-        .filter((l) => l.length > 3);
-      if (novosTopicos.length) state.topicosEdital = novosTopicos.slice(0, 24);
+    state.ultimaAnaliseEdital = resposta;
+    if (topicosExtraidos.length >= 4) {
+      state.topicosEdital = topicosExtraidos;
     }
+    state.cacheAnalises[assinatura] = {
+      resposta,
+      topicos: state.topicosEdital,
+      atualizadoEm: new Date().toISOString()
+    };
+
     saveState();
+    outEl.textContent = resposta;
   } catch (err) {
     outEl.textContent = `Erro: ${err.message}`;
   }
 });
 
-// Ciclo Coeso
-document.getElementById("btn-gerar-ciclo").addEventListener("click", () => {
+// Botão "Enviar Tópicos para o Ciclo de Estudos" (na aba de Editais)
+document.getElementById("btn-enviar-ciclo").addEventListener("click", () => {
+  const textoAtualOutput = document.getElementById("edital-output").textContent;
+  const fonteAnalise = state.ultimaAnaliseEdital || textoAtualOutput;
+  const extraidos = extrairTopicosDaAnalise(fonteAnalise);
+
+  if (extraidos.length >= 3) {
+    state.topicosEdital = extraidos;
+  } else if (!state.topicosEdital || state.topicosEdital.length === 0) {
+    state.topicosEdital = structuredClone(DEFAULT_STATE.topicosEdital);
+  }
+
+  saveState();
+  renderCicloCoeso();
+  navigateToTab("planejador");
+});
+
+// Montar / Renderizar Ciclo Coeso ou Cronograma Semanal
+function renderCicloCoeso() {
   const modo = document.getElementById("modo-planejamento").value;
   const horasDia = Number(document.getElementById("horas-dia").value) || 3;
-  const urlBase = state.config.urlQuestoes || "https://www.tecconcursos.com.br/questoes/concursos";
+  const urlBase = (document.getElementById("url-questoes").value || state.config.urlQuestoes || "https://www.tecconcursos.com.br/questoes/concursos").trim();
   const container = document.getElementById("ciclo-output");
   container.innerHTML = "";
 
-  const blocos = [
-    { fase: "Bloco 1 — Teoria Ativa & Lei Seca", foco: "Alta incidência TAE / IF" },
-    { fase: "Bloco 2 — Resolução de Questões da Banca", foco: "Fixação + Caderno de Erros" },
-    { fase: "Bloco 3 — Revisão Científica (24h/7d/15d/30d)", foco: "Recordação Ativa" }
-  ];
+  const topicos = state.topicosEdital && state.topicosEdital.length
+    ? state.topicosEdital
+    : DEFAULT_STATE.topicosEdital;
 
-  state.topicosEdital.slice(0, 8).forEach((topico, idx) => {
-    const bloco = blocos[idx % blocos.length];
+  // Intercalação para coesão: alterna blocos de legislação/administração com exatas/linguagens/prática
+  const ordenadoPorCoesao = [];
+  const metade = Math.ceil(topicos.length / 2);
+  for (let i = 0; i < metade; i++) {
+    ordenadoPorCoesao.push(topicos[i]);
+    if (topicos[i + metade]) {
+      ordenadoPorCoesao.push(topicos[i + metade]);
+    }
+  }
+
+  const minutosPorBloco = Math.max(30, Math.round((horasDia * 60) / 2));
+  const diasSemana = ["Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado", "Domingo"];
+
+  ordenadoPorCoesao.forEach((topico, idx) => {
+    const cabecalho = modo === "Cronograma Semanal Fixo"
+      ? `${diasSemana[idx % diasSemana.length]} • ~${minutosPorBloco} min/bloco`
+      : `Bloco ${idx + 1} do Ciclo • ~${minutosPorBloco} min • Meta ${horasDia}h/dia`;
+
+    const rotinaSugerida = idx % 3 === 0
+      ? "Teoria ativa / Lei seca (60%) + Questões da banca (40%) + Revisão 24h/7d/15d/30d"
+      : idx % 3 === 1
+      ? "Resolução focada de questões (70%) + Caderno de erros & resumo rápido (30%)"
+      : "Revisão espaçada (Recordação Ativa) + Simulado curto do tópico";
+
     const card = document.createElement("div");
     card.className = "card";
     card.innerHTML = `
-      <small style="color:#60a5fa">${modo} • ~${horasDia}h/dia • ${bloco.fase}</small>
+      <small style="color:#60a5fa;display:block">${cabecalho}</small>
       <h3 class="mt-12">${topico}</h3>
-      <p style="color:#94a3b8;font-size:13px">Foco: ${bloco.foco}. Intercale com outra disciplina ao trocar de bloco.</p>
+      <p style="color:#94a3b8;font-size:13px;line-height:1.45">${rotinaSugerida}</p>
       <div class="mt-12 flex-gap">
         <button class="btn secondary btn-copy-topic">Copiar Assunto</button>
-        <a class="btn primary" href="${urlBase}" target="_blank" rel="noopener">Abrir Site de Questões</a>
+        <button class="btn success btn-praticar-topico">Praticar Aqui</button>
+        <a class="btn primary" href="${urlBase}" target="_blank" rel="noopener">Site de Questões</a>
       </div>
     `;
+
     card.querySelector(".btn-copy-topic").addEventListener("click", () => {
       navigator.clipboard.writeText(topico);
       alert(`Assunto copiado: "${topico}"`);
     });
+
+    card.querySelector(".btn-praticar-topico").addEventListener("click", () => {
+      const partes = topico.split("—");
+      if (partes.length > 1) {
+        document.getElementById("q-assunto").value = partes.slice(1).join("—").trim();
+      } else {
+        document.getElementById("q-assunto").value = topico;
+      }
+      navigateToTab("questoes");
+    });
+
     container.appendChild(card);
   });
+}
+
+document.getElementById("btn-gerar-ciclo").addEventListener("click", () => {
+  renderCicloCoeso();
 });
 
 // Gerador de Questões
@@ -409,7 +536,7 @@ Responda EXCLUSIVAMENTE em JSON válido (sem markdown \`\`\`), no formato:
 `;
 
   try {
-    const raw = await callGemini(prompt);
+    const raw = await callGemini(prompt, 0.35);
     const clean = raw.replace(/```json|```/g, "").trim();
     const questoes = JSON.parse(clean);
     box.innerHTML = "";
@@ -512,6 +639,7 @@ document.getElementById("input-import-json").addEventListener("change", async (e
   state = { ...structuredClone(DEFAULT_STATE), ...imported };
   saveState();
   renderDashboard();
+  renderCicloCoeso();
   alert("Backup importado com sucesso!");
 });
 
@@ -640,6 +768,7 @@ document.getElementById("btn-gh-pull").addEventListener("click", async () => {
     saveState();
     fillConfigInputs();
     renderDashboard();
+    renderCicloCoeso();
     msg.textContent = "Dados carregados do GitHub com sucesso!";
   } catch (err) {
     msg.textContent = `Erro: ${err.message}`;
@@ -650,4 +779,5 @@ document.getElementById("btn-gh-pull").addEventListener("click", async () => {
 fillConfigInputs();
 updateStatusBadges();
 renderDashboard();
+renderCicloCoeso();
 renderNotas();
