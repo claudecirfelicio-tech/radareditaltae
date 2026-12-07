@@ -4,10 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>IF-TAE Radar | Inteligência de Editais & Ciclo de Estudos</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
-  <!-- PDF.js para extrair texto de editais em PDF no navegador -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-  <!-- Chart.js para gráficos de evolução e rendimento -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body class="dark-mode">
@@ -26,7 +27,7 @@
         <button class="nav-btn active" data-tab="dashboard">🏠 Painel & Cronômetro</button>
         <button class="nav-btn" data-tab="editais">📄 Editais & Raio-X</button>
         <button class="nav-btn" data-tab="planejador">🧠 Ciclo & Revisões</button>
-        <button class="nav-btn" data-tab="questoes">✍️ Questões da Banca</button>
+        <button class="nav-btn" data-tab="questoes">✍️ Questões & Erros</button>
         <button class="nav-btn" data-tab="resumos">📝 Resumos & Notas</button>
         <button class="nav-btn" data-tab="config">⚙️ Config & GitHub DB</button>
       </nav>
@@ -157,13 +158,20 @@
 
           <div class="mt-12 flex-gap">
             <button id="btn-analisar-edital" class="btn primary">🔍 Gerar Edital Simplificado & Raio-X</button>
-            <button id="btn-enviar-ciclo" class="btn secondary">➡️ Enviar Tópicos para o Ciclo de Estudos</button>
+            <button id="btn-refazer-edital" class="btn secondary">🔄 Refazer Análise (Ignorar Cache)</button>
+            <button id="btn-enviar-ciclo" class="btn success">➡️ Enviar Todos os Tópicos para o Ciclo</button>
           </div>
         </div>
 
         <div id="resultado-edital" class="card mt-16">
-          <h3>📊 Resultado: Edital Simplificado & Raio-X</h3>
-          <div id="edital-output" class="markdown-like">
+          <div class="flex-between">
+            <h3>📊 Resultado: Edital Simplificado & Raio-X</h3>
+            <div class="legenda-incidencia">
+              <span class="badge-alto">Muito Alto / Alto Índice</span>
+              <span class="badge-intermediario">Cobrança Intermediária</span>
+            </div>
+          </div>
+          <div id="edital-output" class="analise-formatada mt-12">
             Nenhuma análise gerada ainda. Configure a API Gemini na aba <strong>Config & GitHub DB</strong> e rode sua primeira análise.
           </div>
         </div>
@@ -174,7 +182,7 @@
         <header class="panel-header">
           <div>
             <h2>Ciclo de Estudos Coeso & Repetição Espaçada</h2>
-            <p>Intercalação inteligente de matérias + revisão científica (Ebbinghaus / SM-2 / Recordação Ativa).</p>
+            <p>Duração por ciclo em dias, avanço automático dos tópicos e revisão científica (24h/7d/15d/30d).</p>
           </div>
         </header>
 
@@ -192,30 +200,59 @@
               <input id="horas-dia" type="number" step="0.5" min="1" max="14" value="3" class="input" />
             </div>
             <div>
-              <label class="label">Plataforma de Questões (Link Base)</label>
-              <input id="url-questoes" type="text" class="input" value="https://www.tecconcursos.com.br/questoes/concursos" />
+              <label class="label">Tópicos por Ciclo Ativo</label>
+              <input id="topicos-por-ciclo" type="number" min="2" max="20" value="6" class="input" />
             </div>
           </div>
 
-          <div class="mt-12">
-            <button id="btn-gerar-ciclo" class="btn primary">🧩 Montar Ciclo Coeso (Leitura + Questões + Revisão)</button>
+          <div class="grid-2 mt-12">
+            <div>
+              <label class="label">Plataforma de Questões (Link Base)</label>
+              <input id="url-questoes" type="text" class="input" value="https://www.tecconcursos.com.br/questoes/concursos" />
+            </div>
+            <div class="ciclo-acoes-alinhadas">
+              <button id="btn-gerar-ciclo" class="btn primary">🧩 Atualizar / Gerar Ciclo</button>
+              <button id="btn-avancar-ciclo" class="btn success">✅ Concluir Ciclo & Avançar Próximos Tópicos</button>
+            </div>
           </div>
+
+          <div id="ciclo-resumo-barra" class="ciclo-banner mt-12"></div>
         </div>
 
         <div id="ciclo-output" class="grid-2 mt-16"></div>
       </section>
 
-      <!-- ABA 4: GERADOR DE QUESTÕES NO PADRÃO DA BANCA -->
+      <!-- ABA 4: GERADOR DE QUESTÕES (30 A 100), CADERNO DE ERROS, EXTERNAS & GRÁFICO PIZZA -->
       <section id="tab-questoes" class="tab-panel">
         <header class="panel-header">
           <div>
-            <h2>Criador de Questões no Padrão da Banca (IF - TAE)</h2>
-            <p>Pratique questões inéditas no estilo Certo/Errado ou Múltipla Escolha com base no seu edital.</p>
+            <h2>Questões da Banca, Caderno de Erros & Rendimento</h2>
+            <p>Gere de 30 a 100 questões, cadastre questões externas, revise erros e acompanhe seu desempenho.</p>
           </div>
         </header>
 
-        <div class="card">
-          <div class="grid-3">
+        <!-- Painel de Rendimento com Gráfico de Pizza em Destaque -->
+        <div class="grid-2">
+          <div class="card pizza-card">
+            <h3>🍕 Rendimento Geral nas Questões (% Acertos x Erros)</h3>
+            <div class="pizza-layout">
+              <div class="pizza-canvas-wrap">
+                <canvas id="chart-pizza-questoes"></canvas>
+              </div>
+              <div id="pizza-resumo-numeros" class="pizza-numeros"></div>
+            </div>
+          </div>
+
+          <div class="card reforco-card">
+            <h3>🚨 Onde Preciso Reforçar (Diagnóstico de Erros)</h3>
+            <div id="diagnostico-reforco" class="reforco-lista"></div>
+          </div>
+        </div>
+
+        <!-- Gerador de Questões (30 a 100) -->
+        <div class="card mt-16">
+          <h3>⚡ Gerador de Questões da Banca (30 a 100 Questões)</h3>
+          <div class="grid-3 mt-12">
             <div>
               <label class="label">Matéria</label>
               <select id="q-materia" class="input">
@@ -224,6 +261,7 @@
                 <option value="Legislação IF / RJU (8.112 & 11.091)">Legislação IF / RJU (8.112 & 11.091)</option>
                 <option value="Administração Pública & Licitações">Administração Pública & Licitações</option>
                 <option value="Língua Portuguesa">Língua Portuguesa</option>
+                <option value="Raciocínio Lógico e Matemático">Raciocínio Lógico e Matemático</option>
                 <option value="Noções de Informática">Noções de Informática</option>
               </select>
             </div>
@@ -235,11 +273,8 @@
               </select>
             </div>
             <div>
-              <label class="label">Quantidade</label>
-              <select id="q-qtd" class="input">
-                <option value="3">3 questões</option>
-                <option value="5" selected>5 questões</option>
-              </select>
+              <label class="label">Quantidade (Mín. 30 — Máx. 100)</label>
+              <input id="q-qtd" type="number" min="30" max="100" step="5" value="30" class="input" />
             </div>
           </div>
 
@@ -247,12 +282,40 @@
             <input id="q-assunto" type="text" class="input" placeholder="Assunto específico (ex.: Lei 11.091/2005 carreira TAE, Licitação dispensa, Crase...)" />
           </div>
 
-          <div class="mt-12">
-            <button id="btn-gerar-questoes" class="btn primary">⚡ Gerar Questões Comentadas</button>
+          <div class="mt-12 flex-gap">
+            <button id="btn-gerar-questoes" class="btn primary">🚀 Gerar Lote de Questões (30–100)</button>
+            <button id="btn-limpar-questoes" class="btn secondary">Limpar Tela</button>
           </div>
+          <small id="q-progresso" class="hint"></small>
         </div>
 
         <div id="questoes-container" class="mt-16"></div>
+
+        <!-- Adicionar Questões Externas ao Banco Próprio -->
+        <div class="card mt-16">
+          <h3>➕ Adicionar Questão Externa (Banco Próprio para Revisões)</h3>
+          <div class="grid-3 mt-12">
+            <input id="ext-materia" type="text" class="input" placeholder="Matéria (ex.: Direito Administrativo)" />
+            <input id="ext-assunto" type="text" class="input" placeholder="Assunto / Banca / Ano (ex.: Lei 8.112 - IBFC 2024)" />
+            <input id="ext-gabarito" type="text" class="input" placeholder="Gabarito (ex.: C, E, A, B, C, D ou E)" />
+          </div>
+          <textarea id="ext-enunciado" rows="3" class="input mt-12" placeholder="Cole o enunciado da questão externa aqui..."></textarea>
+          <textarea id="ext-comentario" rows="2" class="input mt-12" placeholder="Comentário, artigo de lei ou motivo de atenção (opcional)..."></textarea>
+          <div class="mt-12 flex-gap">
+            <button id="btn-salvar-externa" class="btn success">Salvar no Banco de Questões Externas</button>
+          </div>
+          <div id="externas-lista" class="mt-16"></div>
+        </div>
+
+        <!-- Caderno de Erros Linkado com Revisões -->
+        <div class="card mt-16 erro-notebook-card">
+          <div class="flex-between">
+            <h3>📕 Caderno de Erros (Integrado às Revisões Espaçadas)</h3>
+            <button id="btn-agendar-todos-erros" class="btn secondary">🔁 Reagendar Revisão de Todos os Erros</button>
+          </div>
+          <p class="hint">Toda questão marcada como errada aparece aqui e ganha ciclo de revisão científica para evitar reincidência.</p>
+          <div id="caderno-erros-lista" class="mt-12"></div>
+        </div>
       </section>
 
       <!-- ABA 5: RESUMOS E ANOTAÇÕES -->
@@ -302,7 +365,7 @@
           <h3 class="mt-16">🐙 Sincronização com Repositório GitHub (Banco JSON)</h3>
           <div class="grid-2 mt-12">
             <input id="cfg-gh-user" type="text" class="input" placeholder="Usuário do GitHub" />
-            <input id="cfg-gh-repo" type="text" class="input" placeholder="Nome do repositório (ex.: edital-tae-radar)" />
+            <input id="cfg-gh-repo" type="text" class="input" placeholder="Nome do repositório (ex.: radareditaltae)" />
           </div>
           <div class="grid-2 mt-12">
             <input id="cfg-gh-path" type="text" class="input" value="data/estudos-backup.json" placeholder="Caminho do arquivo JSON no repo" />
